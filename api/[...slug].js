@@ -11,9 +11,9 @@ export default async function handler(req, res) {
   const PAYLOR_API_KEY = process.env.PAYLOR_API_KEY || 'pk_wfJ7Gna0GNzrF9HFwyWgTEQub_VEdmUL';
   const PAYLOR_BASE = 'https://api.paylorke.com/api/v1';
 
-  const slugParam = req.query.slug;
-  const slug = Array.isArray(slugParam) ? slugParam : [slugParam];
-  const path = '/' + slug.join('/');
+  // Derive path directly from the request URL rather than relying on
+  // req.query.slug, which can behave inconsistently for catch-all routes.
+  const path = (req.url || '').split('?')[0];
 
   let targetUrl = '';
 
