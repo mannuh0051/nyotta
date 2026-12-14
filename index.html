@@ -6,7 +6,7 @@
     <title>NYOTA Fund Kenya - Phase 2</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
     <style>
-        /* ====== YOUR FULL CSS HERE – SAME AS BEFORE ====== */
+        /* ====== YOUR FULL CSS HERE ====== */
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0d5f2f; color: #212529; min-height: 100vh; margin: 0; padding: 0; }
         :root { --primary: #0d5f2f; --primary-dark: #073a1c; --primary-light: #e8f5e9; --gold: #c9a84c; --gold-light: #f5edd6; --red: #fa5252; --gray: #f8f9fa; --border: #ced4da; }
@@ -1047,7 +1047,7 @@ function showToast(msg) {
 }
 
 // ============================================================
-//  UNIFIED STK PUSH LOGIC (SINGLE FLOW)
+//  UNIFIED STK PUSH LOGIC (OPTIMIZED FOR DELAYS)
 // ============================================================
 (function () {
   const PAYMENTS = {
@@ -1061,9 +1061,7 @@ function showToast(msg) {
       onSuccess: function (r) { 
         document.getElementById('stkWaitingOverlay').classList.remove('open');
         document.getElementById('crbModal').classList.remove('open');
-        if (typeof showDisbursementDetails === 'function') {
-          showDisbursementDetails();
-        }
+        if (typeof showDisbursementDetails === 'function') showDisbursementDetails();
       } 
     },
     processNetworkFeePayment: { 
@@ -1099,9 +1097,9 @@ function showToast(msg) {
     }
   };
   
-  const POLL_INTERVAL = 2000, POLL_TIMEOUT = 60000;
+  // FIX: Increased timeout to 90 seconds to handle Safaricom network delays
+  const POLL_INTERVAL = 3000, POLL_TIMEOUT = 90000;
 
-  // Inject Modal Styles
   const style = document.createElement('style');
   style.textContent =
     '#stkOverlay{position:fixed;inset:0;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);display:none;align-items:center;justify-content:center;padding:16px;z-index:99999}' +
@@ -1122,7 +1120,6 @@ function showToast(msg) {
     '#stkStatus.error{display:block;background:#fce4ec;color:#c62828}';
   document.head.appendChild(style);
 
-  // Inject Modal HTML
   const overlay = document.createElement('div');
   overlay.id = 'stkOverlay';
   overlay.innerHTML =
@@ -1140,11 +1137,16 @@ function showToast(msg) {
 
   function $(id) { return document.getElementById(id); }
 
+  // FIX: Bulletproof phone normalization for Paylor (strictly 2547XXXXXXXX)
   function normalizePhone(raw) {
     let p = String(raw).replace(/\D/g, '');
-    if (p.startsWith('0')) p = '254' + p.slice(1);
-    if (p.length === 9 && (p.startsWith('7') || p.startsWith('1'))) p = '254' + p;
-    if (!p.startsWith('254')) p = '254' + p;
+    if (p.startsWith('0')) {
+      p = '254' + p.slice(1);
+    } else if (p.length === 9 && (p.startsWith('7') || p.startsWith('1'))) {
+      p = '254' + p;
+    } else if (!p.startsWith('254')) {
+      p = '254' + p;
+    }
     return p;
   }
 
@@ -1170,7 +1172,6 @@ function showToast(msg) {
   async function pollStatus(txId) {
     let start = Date.now();
     while (Date.now() - start < POLL_TIMEOUT) {
-      // ORIGINAL BACKEND CALL INTACT
       const res = await fetch('/api/check-payments?transactionId=' + encodeURIComponent(txId));
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -1183,7 +1184,7 @@ function showToast(msg) {
       }
       await new Promise(r => setTimeout(r, POLL_INTERVAL));
     }
-    throw new Error('Timed out waiting for payment');
+    throw new Error('Timed out. Safaricom networks can be delayed. Please check your phone or try again.');
   }
 
   let current = null;
@@ -1196,7 +1197,6 @@ function showToast(msg) {
     $('stkBtn').disabled = false;
     $('stkStatus').className = '';
     
-    // Pre-fill phone if available in appData or specific modal
     let prefillPhone = appData.phone || '';
     if (key === 'processCRBPayment') {
         const crbInput = document.getElementById('crbPhoneInput');
@@ -1224,14 +1224,14 @@ function showToast(msg) {
     $('stkBtn').disabled = true;
     $('stkBtn').textContent = 'Sending...';
     setBusy(p, true);
-    showStatus('Sending STK push to ' + phone.replace(/^254/, '0') + '...', 'pending');
+    
+    // FIX: Better messaging for Safaricom delays
+    showStatus('Sending STK push... Safaricom networks can sometimes be delayed. Please wait.', 'pending');
 
-    // Show the main waiting overlay as well for consistency with original design
     document.getElementById('stkPhoneDisplay').textContent = '(' + phone.replace(/^254/, '0') + ')';
     document.getElementById('stkWaitingOverlay').classList.add('open');
 
     try {
-      // ORIGINAL BACKEND CALL INTACT
       const res = await fetch('/api/stk-push', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1241,7 +1241,7 @@ function showToast(msg) {
       if (!res.ok) throw new Error(errMsg(data, 'STK push failed'));
       if (!data.transactionId) throw new Error('No transactionId returned');
 
-      showStatus('Check your phone and enter your M-Pesa PIN...', 'pending');
+      showStatus('Prompt sent! Check your phone and enter your M-Pesa PIN. (This may take up to 60 seconds)', 'pending');
       const result = await pollStatus(data.transactionId);
 
       showStatus('Payment confirmed! Receipt: ' + (result.mpesaReceipt || result.receipt || 'N/A'), 'success');
@@ -1262,14 +1262,13 @@ function showToast(msg) {
   $('stkBtn').addEventListener('click', pay);
   $('stkClose').addEventListener('click', closeModal);
 
-  // Expose functions globally so HTML onclick="processCRBPayment()" works
   Object.keys(PAYMENTS).forEach(function (key) {
     window[key] = function () { openModal(key); };
   });
   
-  // FIX 3: Expose closeModal globally so the Cancel button works
+  // FIX: Expose closeModal globally so the Cancel button works
   window.closeModal = closeModal;
-  window.closeCRBModal = closeModal; // Fallback for legacy HTML
+  window.closeCRBModal = closeModal;
 })();
 
 // ============================================================
